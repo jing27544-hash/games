@@ -1,0 +1,169 @@
+"""运行 python snake_game.py，打开桌面版贪吃蛇。"""
+
+import random
+import tkinter as tk
+
+
+BOARD_SIZE = 20
+CELL_SIZE = 24
+MOVE_INTERVAL_MS = 150
+DIRECTIONS = {"Up": (0, -1), "Down": (0, 1), "Left": (-1, 0), "Right": (1, 0)}
+
+
+class SnakeGame:
+    """保存棋盘状态并处理游戏规则。蛇头排在列表的第一位。"""
+
+    def __init__(self):
+        center = BOARD_SIZE // 2
+        self.snake = [(center - offset, center) for offset in range(3)]
+        self.direction = DIRECTIONS["Right"]
+        self.next_direction = None
+        self.score = 0
+        self.state = "ready"
+        self.food = self.choose_food()
+
+    def choose_food(self):
+        occupied = set(self.snake)
+        empty_cells = [
+            (x, y)
+            for y in range(BOARD_SIZE)
+            for x in range(BOARD_SIZE)
+            if (x, y) not in occupied
+        ]
+        return random.choice(empty_cells) if empty_cells else None
+
+    def turn(self, direction):
+        if self.state != "running" or self.next_direction is not None:
+            return
+        dx, dy = self.direction
+        if direction != self.direction and direction != (-dx, -dy):
+            self.next_direction = direction
+
+    def step(self):
+        if self.state != "running":
+            return
+        if self.next_direction is not None:
+            self.direction = self.next_direction
+            self.next_direction = None
+
+        head_x, head_y = self.snake[0]
+        dx, dy = self.direction
+        x, y = new_head = (head_x + dx, head_y + dy)
+        eating = new_head == self.food
+        # 没吃到食物时，尾巴会在这一步腾出原来的格子。
+        occupied = self.snake if eating else self.snake[:-1]
+        if not (0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE) or new_head in occupied:
+            self.state = "lost"
+            return
+
+        self.snake.insert(0, new_head)
+        if eating:
+            self.score += 1
+            self.food = self.choose_food()
+            if self.food is None:
+                self.state = "won"
+        else:
+            self.snake.pop()
+
+
+class SnakeWindow:
+    def __init__(self, root):
+        self.root = root
+        self.game = SnakeGame()
+        self.timer_id = None
+
+        root.title("贪吃蛇")
+        root.resizable(False, False)
+        root.configure(bg="#111827")
+
+        self.score_label = tk.Label(root, bg="#111827", fg="#f8fafc", font=("Microsoft YaHei UI", 16, "bold"))
+        self.score_label.pack(pady=(12, 8))
+
+        size = BOARD_SIZE * CELL_SIZE
+        self.canvas = tk.Canvas(root, width=size, height=size, bg="#172235", highlightthickness=0)
+        self.canvas.pack(padx=16)
+        for coordinate in range(CELL_SIZE, size, CELL_SIZE):
+            self.canvas.create_line(coordinate, 0, coordinate, size, fill="#253348")
+            self.canvas.create_line(0, coordinate, size, coordinate, fill="#253348")
+
+        tk.Label(
+            root, text="空格开始   ·   方向键移动   ·   R 重新开始",
+            bg="#111827", fg="#cbd5e1", font=("Microsoft YaHei UI", 10),
+        ).pack(pady=12)
+
+        root.bind("<KeyPress>", self.on_key)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.draw()
+
+    def on_key(self, event):
+        key = event.keysym
+        if key in DIRECTIONS:
+            self.game.turn(DIRECTIONS[key])
+        elif key == "space" and self.game.state == "ready":
+            self.start()
+        elif key.lower() == "r":
+            self.cancel_timer()
+            self.game = SnakeGame()
+            self.start()
+
+    def start(self):
+        self.game.state = "running"
+        self.draw()
+        self.timer_id = self.root.after(MOVE_INTERVAL_MS, self.tick)
+
+    def cancel_timer(self):
+        if self.timer_id is not None:
+            self.root.after_cancel(self.timer_id)
+            self.timer_id = None
+
+    def tick(self):
+        self.timer_id = None
+        self.game.step()
+        self.draw()
+        if self.game.state == "running":
+            self.timer_id = self.root.after(MOVE_INTERVAL_MS, self.tick)
+
+    def draw(self):
+        self.score_label.config(text=f"分数  {self.game.score}")
+        self.canvas.delete("game")
+        for index, (x, y) in enumerate(self.game.snake):
+            self.canvas.create_rectangle(
+                x * CELL_SIZE + 2, y * CELL_SIZE + 2,
+                (x + 1) * CELL_SIZE - 2, (y + 1) * CELL_SIZE - 2,
+                fill="#86efac" if index == 0 else "#22c55e", outline="", tags="game",
+            )
+        if self.game.food is not None:
+            x, y = self.game.food
+            self.canvas.create_oval(
+                x * CELL_SIZE + 4, y * CELL_SIZE + 4,
+                (x + 1) * CELL_SIZE - 4, (y + 1) * CELL_SIZE - 4,
+                fill="#fb7185", outline="", tags="game",
+            )
+
+        messages = {
+            "ready": "按空格开始",
+            "lost": "游戏结束 · 按 R 再玩一次",
+            "won": "挑战成功 · 按 R 再玩一次",
+        }
+        if self.game.state in messages:
+            center = BOARD_SIZE * CELL_SIZE // 2
+            self.canvas.create_rectangle(64, center - 110, 416, center - 54,
+                                         fill="#111827", outline="#475569", tags="game")
+            self.canvas.create_text(
+                center, center - 82, text=messages[self.game.state], fill="#f8fafc",
+                font=("Microsoft YaHei UI", 15, "bold"), tags="game",
+            )
+
+    def close(self):
+        self.cancel_timer()
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    SnakeWindow(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
